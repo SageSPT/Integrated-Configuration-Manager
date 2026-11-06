@@ -95,7 +95,6 @@ namespace IntegratedConfigurationManager
             DestroyChildren(topPanel);
             DestroyChildren(content);
 
-            ShrinkTopPanel(root.transform, topPanel);
             DropDownBox picker = BuildPickerRow(source.transform, topPanel);
 
             GameObject templateHolder = new GameObject("Templates", typeof(RectTransform));
@@ -104,10 +103,28 @@ namespace IntegratedConfigurationManager
             TMP_Text tabLabel = screen._gameButton.SpawnableToggle._headerLabel;
             RowTemplates templates = RowTemplates.Create(source.transform, screen._controlsSettingsTabScreen, tabLabel, templateHolder.transform);
 
+            TabToolbar toolbar = null;
+            int childrenBefore = topPanel.childCount;
+            try
+            {
+                toolbar = TabToolbar.Build(screen, (RectTransform)topPanel, (RectTransform)topPanel.Find("PluginPicker"), templates);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogError("couldn't build the search/filter toolbar, the tab will work without it: " + ex);
+                for (int i = topPanel.childCount - 1; i >= childrenBefore; i--)
+                {
+                    Object.DestroyImmediate(topPanel.GetChild(i).gameObject);
+                }
+                toolbar = null;
+            }
+
+            ShrinkTopPanel(root.transform, topPanel, toolbar != null ? toolbar.PanelHeight : DefaultPanelHeight);
+
             ScrollRect scroll = root.transform.Find("Image/Scroll View").GetComponent<ScrollRect>();
 
             _tab = root.AddComponent<PluginsSettingsTab>();
-            _tab.Init(picker, (RectTransform)content, scroll, templates);
+            _tab.Init(picker, (RectTransform)content, scroll, templates, toolbar);
 
             root.SetActive(false);
             root.transform.SetParent(tabParent, false);
@@ -116,12 +133,13 @@ namespace IntegratedConfigurationManager
             Object.Destroy(holder);
         }
 
-        private static void ShrinkTopPanel(Transform root, Transform topPanel)
+        private const float DefaultPanelHeight = 16f + 38f + 11f;
+
+        private static void ShrinkTopPanel(Transform root, Transform topPanel, float newHeight)
         {
             RectTransform panel = (RectTransform)topPanel;
             RectTransform scrollView = (RectTransform)root.Find("Image/Scroll View");
 
-            float newHeight = 16f + 38f + 11f;
             float freed = panel.sizeDelta.y - newHeight;
 
             panel.sizeDelta = new Vector2(panel.sizeDelta.x, newHeight);

@@ -25,8 +25,16 @@ namespace IntegratedConfigurationManager
         private ScrollRect _scroll;
         private RowTemplates _templates;
 
+        private static string _search = string.Empty;
+        private static bool _expandAll;
+        private static bool _searchPluginOnly;
+
+        private const float SearchDelay = 0.3f;
+        private const float PluginHeaderFontBoost = 4f;
+
         private List<PluginEntry> _plugins = new List<PluginEntry>();
-        private PluginEntry _shown;
+        private List<PluginEntry> _displayed = new List<PluginEntry>();
+        private readonly Dictionary<string, RectTransform> _pluginAnchors = new Dictionary<string, RectTransform>();
 
         private readonly List<SettingRow> _rows = new List<SettingRow>();
         private readonly Dictionary<ConfigEntryBase, SettingRow> _rowsByEntry = new Dictionary<ConfigEntryBase, SettingRow>();
@@ -34,13 +42,35 @@ namespace IntegratedConfigurationManager
 
         private ConfigurationManager.ConfigurationManager _cm;
 
-        internal void Init(DropDownBox picker, RectTransform content, ScrollRect scroll, RowTemplates templates)
+        private TabToolbar _toolbar;
+        private float _searchDueAt = -1f;
+        private int _searchEndedFrame = -10;
+
+        private static bool Searching
+        {
+            get { return ConfigSource.SplitSearch(_search).Length > 0; }
+        }
+
+        internal void Init(DropDownBox picker, RectTransform content, ScrollRect scroll, RowTemplates templates, TabToolbar toolbar)
         {
             _picker = picker;
             _content = content;
             _scroll = scroll;
             _templates = templates;
+            _toolbar = toolbar;
             _unsubscribePicker = _picker.OnValueChanged.Subscribe(OnPluginPicked);
+
+            if (_toolbar != null)
+            {
+                _toolbar.Search.SetTextWithoutNotify(_search);
+                _toolbar.Search.onValueChanged.AddListener(OnSearchTyped);
+                _toolbar.Search.onEndEdit.AddListener(OnSearchEndEdit);
+                _toolbar.Advanced.Bind(OnAdvancedToggled);
+                _toolbar.PluginOnly.Bind(OnPluginOnlyToggled);
+                _toolbar.Clear.OnClick.AddListener(ClearSearch);
+                _toolbar.ExpandAll.OnClick.AddListener(ToggleExpandAll);
+                _toolbar.OpenLog.OnClick.AddListener(OpenLog);
+            }
 
             _cm = ConfigSource.GetCm();
             if (_cm != null)
@@ -52,6 +82,108 @@ namespace IntegratedConfigurationManager
         public override void OnTabSelected()
         {
             RefreshPicker();
+        }
+
+        private void Update()
+        {
+            if (_searchDueAt >= 0f && Time.unscaledTime >= _searchDueAt)
+            {
+                _searchDueAt = -1f;
+                ShowCurrentView();
+            }
+        }
+
+        private void OnSearchTyped(string text)
+        {
+            _search = text ?? string.Empty;
+            _searchDueAt = Time.unscaledTime + SearchDelay;
+        }
+
+        private void OnSearchEndEdit(string text)
+        {
+            _searchEndedFrame = Time.frameCount;
+            _search = text ?? string.Empty;
+            if (_searchDueAt >= 0f)
+            {
+                _searchDueAt = -1f;
+                ShowCurrentView();
+            }
+        }
+
+        private void ClearSearch()
+        {
+            _searchDueAt = -1f;
+            bool changed = _search.Length > 0;
+            _search = string.Empty;
+            if (_toolbar != null)
+            {
+                _toolbar.Search.SetTextWithoutNotify(string.Empty);
+            }
+            if (changed)
+            {
+                ShowCurrentView();
+            }
+        }
+
+        private void ToggleExpandAll()
+        {
+            _expandAll = !_expandAll;
+            ShowCurrentView();
+        }
+
+        private void OnAdvancedToggled(bool value)
+        {
+            if (value == ConfigSource.ShowAdvanced())
+            {
+                return;
+            }
+            ConfigSource.SetShowAdvanced(value);
+            RefreshPicker();
+        }
+
+        private void OnPluginOnlyToggled(bool value)
+        {
+            if (value == _searchPluginOnly)
+            {
+                return;
+            }
+            _searchPluginOnly = value;
+            if (Searching)
+            {
+                ShowCurrentView();
+            }
+            else
+            {
+                UpdateToolbar();
+            }
+        }
+
+        private void OpenLog()
+        {
+            try
+            {
+                ConfigSource.OpenLog();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("couldn't open the log: " + ex.Message);
+            }
+        }
+
+        private void UpdateToolbar()
+        {
+            if (_toolbar == null)
+            {
+                return;
+            }
+            bool searching = Searching;
+            _toolbar.Advanced.UpdateValue(ConfigSource.ShowAdvanced(), false);
+            TabToolbar.SetEnabled(_toolbar.AdvancedGroup, !searching);
+            _toolbar.PluginOnly.UpdateValue(_searchPluginOnly, false);
+            TabToolbar.SetEnabled(_toolbar.PickerGroup, (!searching || _searchPluginOnly) && _plugins.Count > 0);
+            _toolbar.ExpandAll.Interactable = !searching;
+            _toolbar.Clear.Interactable = _search.Length > 0;
+            TabToolbar.SetButtonText(_toolbar.ExpandAll, _expandAll ? TabToolbar.CollapseText : TabToolbar.ExpandText);
         }
 
         private void RefreshPicker()
@@ -81,11 +213,13 @@ namespace IntegratedConfigurationManager
             if (_plugins.Count == 0)
             {
                 _picker.SetLabelText(string.Empty);
-                ClearRows();
-                return;
             }
-            _picker.UpdateValue(selected, false);
-            ShowPlugin(_plugins[selected]);
+            else
+            {
+                _picker.UpdateValue(selected, false);
+                _lastPluginGuid = _plugins[selected].Info.GUID;
+            }
+            ShowCurrentView();
         }
 
         private void OnPluginPicked(int index)
@@ -94,68 +228,180 @@ namespace IntegratedConfigurationManager
             {
                 return;
             }
-            ShowPlugin(_plugins[index]);
+            PluginEntry plugin = _plugins[index];
+            _lastPluginGuid = plugin.Info.GUID;
+            if (Searching)
+            {
+                if (_searchPluginOnly)
+                {
+                    ShowCurrentView();
+                }
+                return;
+            }
+            if (_expandAll)
+            {
+                ScrollTo(plugin.Info.GUID);
+                return;
+            }
+            ShowPlugins(new List<PluginEntry> { plugin }, false);
         }
 
-        private void ShowPlugin(PluginEntry plugin)
+        // picks between the single plugin view, every plugin at once, and search results
+        private void ShowCurrentView()
         {
-            _lastPluginGuid = plugin.Info.GUID;
-            _shown = plugin;
-            ClearRows();
-
-            bool showHeaders = plugin.Categories.Count > 1 || !ConfigSource.HideSingleSections();
-            int skipped = 0;
-
-            Transform lastSection = null;
-            foreach (CategoryEntry category in plugin.Categories)
+            if (Searching)
             {
-                Transform section = Object.Instantiate(_templates.Section, _content, false).transform;
-                lastSection = section;
-
-                if (showHeaders && !string.IsNullOrEmpty(category.Name))
+                List<PluginEntry> found;
+                try
                 {
-                    GameObject header = Object.Instantiate(_templates.Header, section, false);
-                    header.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = category.Name;
+                    found = ConfigSource.Collect(_search);
                 }
-
-                foreach (SettingEntryBase setting in category.Settings)
+                catch (Exception ex)
                 {
-                    SettingRow row;
-                    int childrenBefore = section.childCount;
-                    try
+                    Plugin.Log.LogError("search failed: " + ex);
+                    found = new List<PluginEntry>();
+                }
+                if (_searchPluginOnly)
+                {
+                    // the picker already names the plugin, so no plugin header
+                    found = found.FindAll(delegate (PluginEntry p) { return p.Info.GUID == _lastPluginGuid; });
+                    ShowPlugins(found, false);
+                }
+                else
+                {
+                    ShowPlugins(found, true);
+                }
+            }
+            else if (_expandAll)
+            {
+                ShowPlugins(_plugins, true);
+                if (_lastPluginGuid != null)
+                {
+                    ScrollTo(_lastPluginGuid);
+                }
+            }
+            else
+            {
+                PluginEntry plugin = null;
+                foreach (PluginEntry candidate in _plugins)
+                {
+                    if (candidate.Info.GUID == _lastPluginGuid)
                     {
-                        row = CreateRow(setting, section);
-                    }
-                    catch (Exception ex)
-                    {
-                        string details = ex.ToString();
-                        if (details.Length > 6000)
-                        {
-                            details = details.Substring(0, 6000) + "\n...";
-                        }
-                        Plugin.Log.LogError("couldn't draw " + plugin.Info.GUID + " [" + setting.Category + "] " + setting.DispName + ": " + details);
-                        row = null;
-
-                        for (int i = section.childCount - 1; i >= childrenBefore; i--)
-                        {
-                            GameObject broken = section.GetChild(i).gameObject;
-                            broken.SetActive(false);
-                            Object.Destroy(broken);
-                        }
-                    }
-                    if (row == null)
-                    {
-                        skipped++;
-                        continue;
-                    }
-                    _rows.Add(row);
-                    if (row.Entry != null)
-                    {
-                        _rowsByEntry[row.Entry] = row;
-                        WatchFile(row.Entry.ConfigFile);
+                        plugin = candidate;
+                        break;
                     }
                 }
+                if (plugin == null && _plugins.Count > 0)
+                {
+                    plugin = _plugins[0];
+                }
+                ShowPlugins(plugin != null ? new List<PluginEntry> { plugin } : new List<PluginEntry>(), false);
+            }
+            UpdateToolbar();
+        }
 
+        private void ScrollTo(string guid)
+        {
+            RectTransform target;
+            if (!_pluginAnchors.TryGetValue(guid, out target) || target == null)
+            {
+                return;
+            }
+            RectTransform viewport = _scroll.viewport != null ? _scroll.viewport : (RectTransform)_scroll.transform;
+            float scrollable = _content.rect.height - viewport.rect.height;
+            if (scrollable <= 0f)
+            {
+                return;
+            }
+            Vector3[] corners = new Vector3[4];
+            target.GetWorldCorners(corners);
+            float fromTop = _content.rect.yMax - _content.InverseTransformPoint(corners[1]).y;
+            _scroll.verticalNormalizedPosition = 1f - Mathf.Clamp01(fromTop / scrollable);
+        }
+
+        private void ShowPlugins(List<PluginEntry> plugins, bool pluginHeaders)
+        {
+            if (plugins.Count == 1 && !Searching)
+            {
+                _lastPluginGuid = plugins[0].Info.GUID;
+            }
+            ClearRows();
+            _displayed = plugins;
+            SearchHighlight.SetTerms(Searching ? ConfigSource.SplitSearch(_search) : null);
+
+            int skipped = 0;
+            Transform lastSection = null;
+            foreach (PluginEntry plugin in plugins)
+            {
+                bool showHeaders = plugin.Categories.Count > 1 || !ConfigSource.HideSingleSections();
+                bool firstSection = true;
+
+                foreach (CategoryEntry category in plugin.Categories)
+                {
+                    Transform section = Object.Instantiate(_templates.Section, _content, false).transform;
+                    lastSection = section;
+
+                    if (firstSection)
+                    {
+                        firstSection = false;
+                        _pluginAnchors[plugin.Info.GUID] = (RectTransform)section;
+                        if (pluginHeaders)
+                        {
+                            GameObject pluginHeader = Object.Instantiate(_templates.Header, section, false);
+                            TextMeshProUGUI pluginText = pluginHeader.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+                            pluginText.richText = true;
+                            pluginText.text = SearchHighlight.Apply(plugin.DisplayName);
+                            pluginText.fontSize += PluginHeaderFontBoost;
+                        }
+                    }
+
+                    if (showHeaders && !string.IsNullOrEmpty(category.Name))
+                    {
+                        GameObject header = Object.Instantiate(_templates.Header, section, false);
+                        TextMeshProUGUI headerText = header.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+                        headerText.richText = true;
+                        headerText.text = SearchHighlight.Apply(category.Name);
+                    }
+
+                    foreach (SettingEntryBase setting in category.Settings)
+                    {
+                        SettingRow row;
+                        int childrenBefore = section.childCount;
+                        try
+                        {
+                            row = CreateRow(setting, section);
+                        }
+                        catch (Exception ex)
+                        {
+                            string details = ex.ToString();
+                            if (details.Length > 6000)
+                            {
+                                details = details.Substring(0, 6000) + "\n...";
+                            }
+                            Plugin.Log.LogError("couldn't draw " + plugin.Info.GUID + " [" + setting.Category + "] " + setting.DispName + ": " + details);
+                            row = null;
+
+                            for (int i = section.childCount - 1; i >= childrenBefore; i--)
+                            {
+                                GameObject broken = section.GetChild(i).gameObject;
+                                broken.SetActive(false);
+                                Object.Destroy(broken);
+                            }
+                        }
+                        if (row == null)
+                        {
+                            skipped++;
+                            continue;
+                        }
+                        _rows.Add(row);
+                        if (row.Entry != null)
+                        {
+                            _rowsByEntry[row.Entry] = row;
+                            WatchFile(row.Entry.ConfigFile);
+                        }
+                    }
+
+                }
             }
             if (lastSection != null)
             {
@@ -164,7 +410,8 @@ namespace IntegratedConfigurationManager
 
             if (skipped > 0)
             {
-                Plugin.Log.LogWarning(plugin.DisplayName + ": " + skipped + " settings couldn't be drawn, they're still editable in F12");
+                string what = plugins.Count == 1 ? plugins[0].DisplayName : plugins.Count + " plugins";
+                Plugin.Log.LogWarning(what + ": " + skipped + " settings couldn't be drawn, they're still editable in F12");
             }
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
@@ -301,6 +548,8 @@ namespace IntegratedConfigurationManager
             }
             _rows.Clear();
             _rowsByEntry.Clear();
+            _pluginAnchors.Clear();
+            _displayed = new List<PluginEntry>();
 
             if (_content == null)
             {
@@ -319,6 +568,18 @@ namespace IntegratedConfigurationManager
         {
             if (command.IsCommand(ECommand.Escape))
             {
+                if (_toolbar != null)
+                {
+                    if (_toolbar.Search.isFocused)
+                    {
+                        _toolbar.Search.DeactivateInputField();
+                        return ETranslateResult.BlockAll;
+                    }
+                    if (Time.frameCount - _searchEndedFrame <= 1)
+                    {
+                        return ETranslateResult.BlockAll;
+                    }
+                }
                 foreach (SettingRow row in _rows)
                 {
                     TextRow text = row as TextRow;
@@ -338,26 +599,25 @@ namespace IntegratedConfigurationManager
 
         public override Task TakeSettingsFrom(SettingsManager settingsManager)
         {
-            if (_shown == null)
+            foreach (PluginEntry plugin in _displayed)
             {
-                return Task.CompletedTask;
-            }
-            foreach (CategoryEntry category in _shown.Categories)
-            {
-                foreach (SettingEntryBase setting in category.Settings)
+                foreach (CategoryEntry category in plugin.Categories)
                 {
-                    if (setting.ReadOnly == true || setting.HideDefaultButton)
+                    foreach (SettingEntryBase setting in category.Settings)
                     {
-                        continue;
-                    }
-                    if (setting.DefaultValue == null && !setting.SettingType.IsClass)
-                    {
-                        continue;
-                    }
-                    ConfigEntryBase entry = ConfigSource.GetEntry(setting);
-                    if (entry != null)
-                    {
-                        PendingEdits.Set(entry, setting.DefaultValue);
+                        if (setting.ReadOnly == true || setting.HideDefaultButton)
+                        {
+                            continue;
+                        }
+                        if (setting.DefaultValue == null && !setting.SettingType.IsClass)
+                        {
+                            continue;
+                        }
+                        ConfigEntryBase entry = ConfigSource.GetEntry(setting);
+                        if (entry != null)
+                        {
+                            PendingEdits.Set(entry, setting.DefaultValue);
+                        }
                     }
                 }
             }
@@ -397,6 +657,11 @@ namespace IntegratedConfigurationManager
             if (_cm != null)
             {
                 _cm.DisplayingWindowChanged -= OnCmWindowChanged;
+            }
+            if (_toolbar != null && _toolbar.Search != null)
+            {
+                _toolbar.Search.onValueChanged.RemoveListener(OnSearchTyped);
+                _toolbar.Search.onEndEdit.RemoveListener(OnSearchEndEdit);
             }
         }
     }

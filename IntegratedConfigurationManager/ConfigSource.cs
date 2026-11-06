@@ -93,9 +93,83 @@ namespace IntegratedConfigurationManager
             return Chainloader.PluginInfos[CmGuid].Instance as ConfigurationManager.ConfigurationManager;
         }
 
-        public static List<PluginEntry> Collect()
+        public static string[] SplitSearch(string search)
+        {
+            if (string.IsNullOrEmpty(search))
+            {
+                return new string[0];
+            }
+            return search.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        // same rules as Configuration Manager's own search box: every word has to show up somewhere
+        private static bool MatchesSearch(SettingEntryBase setting, string[] terms)
+        {
+            object current = null;
+            try
+            {
+                current = setting.Get();
+            }
+            catch (Exception)
+            {
+            }
+            string target = setting.PluginInfo.Name + "\n" + setting.PluginInfo.GUID + "\n" + setting.DispName + "\n" + setting.Category + "\n"
+                + setting.Description + "\n" + (setting.DefaultValue != null ? setting.DefaultValue.ToString() : string.Empty) + "\n" + current;
+            foreach (string term in terms)
+            {
+                if (target.IndexOf(term, StringComparison.InvariantCultureIgnoreCase) < 0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        public static bool ShowAdvanced()
+        {
+            return ReadFilter(Chainloader.PluginInfos[CmGuid].Instance, "Show advanced", false);
+        }
+
+        public static void SetShowAdvanced(bool value)
+        {
+            ConfigEntry<bool> entry;
+            if (Chainloader.PluginInfos[CmGuid].Instance.Config.TryGetEntry<bool>("Filtering", "Show advanced", out entry))
+            {
+                entry.Value = value;
+            }
+        }
+
+        public static void OpenLog()
+        {
+            try
+            {
+                Type utils = typeof(SettingEntryBase).Assembly.GetType("ConfigurationManager.Utilities.Utils");
+                MethodInfo openLog = utils != null ? utils.GetMethod("OpenLog", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) : null;
+                if (openLog != null)
+                {
+                    openLog.Invoke(null, null);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Exception inner = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                Plugin.Log.LogDebug("Configuration Manager couldn't open the log, trying BepInEx's: " + inner.Message);
+            }
+
+            string path = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "LogOutput.log");
+            if (!System.IO.File.Exists(path))
+            {
+                Plugin.Log.LogWarning("no log file found to open");
+                return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+
+        public static List<PluginEntry> Collect(string search = null)
         {
             List<PluginEntry> result = new List<PluginEntry>();
+            string[] terms = SplitSearch(search);
 
             BaseUnityPlugin cm = Chainloader.PluginInfos[CmGuid].Instance;
             bool showAdvanced = ReadFilter(cm, "Show advanced", false);
@@ -116,7 +190,15 @@ namespace IntegratedConfigurationManager
 
             foreach (SettingEntryBase setting in all)
             {
-                if (!PassesFilter(setting, showAdvanced, showKeybinds, showSettings))
+                if (terms.Length > 0)
+                {
+                    // like Configuration Manager, searching looks through everything regardless of the filters
+                    if (!MatchesSearch(setting, terms))
+                    {
+                        continue;
+                    }
+                }
+                else if (!PassesFilter(setting, showAdvanced, showKeybinds, showSettings))
                 {
                     continue;
                 }
