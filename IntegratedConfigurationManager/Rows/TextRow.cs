@@ -15,7 +15,7 @@ namespace IntegratedConfigurationManager.Rows
         public TextRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
         {
-            root.transform.Find("Caption").GetComponent<TextMeshProUGUI>().text = setting.DispName.TrimStart('!');
+            SetName(root.transform.Find("Caption").GetComponent<TextMeshProUGUI>());
             _input = root.GetComponentInChildren<TMP_InputField>(true);
 
             _input.readOnly = IsReadOnly;

@@ -27,7 +27,7 @@ namespace IntegratedConfigurationManager.Rows
         public SliderRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
         {
-            root.transform.Find("Caption").GetComponent<TextMeshProUGUI>().text = setting.DispName.TrimStart('!');
+            SetName(root.transform.Find("Caption").GetComponent<TextMeshProUGUI>());
             _slider = root.GetComponentInChildren<NumberSlider>(true);
 
             _min = Convert.ToDouble(setting.AcceptableValueRange.Key, CultureInfo.InvariantCulture);

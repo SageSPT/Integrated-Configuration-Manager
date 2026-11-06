@@ -15,7 +15,7 @@ namespace IntegratedConfigurationManager.Rows
         {
             _toggle = root.GetComponent<UpdatableToggle>();
             TextMeshProUGUI label = root.transform.Find("Label").GetComponent<TextMeshProUGUI>();
-            label.text = setting.DispName.TrimStart('!');
+            SetName(label);
 
             Refresh();
             _toggle.Bind(OnToggled);

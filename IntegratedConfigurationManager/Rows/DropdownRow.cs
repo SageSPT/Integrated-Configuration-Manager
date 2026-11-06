@@ -17,7 +17,7 @@ namespace IntegratedConfigurationManager.Rows
         public DropdownRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
         {
-            root.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = setting.DispName.TrimStart('!');
+            SetName(root.transform.Find("Text").GetComponent<TextMeshProUGUI>());
             _dropdown = root.GetComponentInChildren<DropDownBox>(true);
 
             if (setting.AcceptableValues != null)

@@ -1,6 +1,7 @@
 using BepInEx.Configuration;
 using ConfigurationManager;
 using EFT.UI;
+using TMPro;
 using UnityEngine;
 
 namespace IntegratedConfigurationManager.Rows
@@ -50,9 +51,15 @@ namespace IntegratedConfigurationManager.Rows
 
         public abstract void Refresh();
 
+        protected void SetName(TextMeshProUGUI label)
+        {
+            label.richText = true;
+            label.text = SearchHighlight.Apply(Setting.DispName.TrimStart('!'));
+        }
+
         protected void ApplyCommon(bool lockRow = false, string extraTooltip = null)
         {
-            string text = Setting.Description;
+            string text = SearchHighlight.Apply(Setting.Description);
             if (!string.IsNullOrEmpty(extraTooltip))
             {
                 text = string.IsNullOrEmpty(text) ? extraTooltip : text + "\n\n" + extraTooltip;

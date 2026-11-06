@@ -30,7 +30,7 @@ namespace IntegratedConfigurationManager.Rows
         public KeybindRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry, MonoBehaviour runner, Color setColor, Color emptyColor)
             : base(root, setting, entry)
         {
-            root.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = setting.DispName.TrimStart('!');
+            SetName(root.transform.Find("Text").GetComponent<TextMeshProUGUI>());
             _runner = runner;
             _button = root.transform.Find("Key").GetComponent<Button>();
             _background = _button.GetComponent<Image>();
