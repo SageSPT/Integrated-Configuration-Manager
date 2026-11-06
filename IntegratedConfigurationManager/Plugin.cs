@@ -5,7 +5,7 @@ using IntegratedConfigurationManager.Patches;
 
 namespace IntegratedConfigurationManager
 {
-    [BepInPlugin("com.sage.integratedconfigurationmanager", "Integrated Configuration Manager", "1.0.0")]
+    [BepInPlugin("com.sage.integratedconfigurationmanager", "Integrated Configuration Manager", "1.1.0")]
     [BepInDependency("com.bepis.bepinex.configurationmanager", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
