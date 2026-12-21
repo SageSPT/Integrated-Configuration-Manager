@@ -22,6 +22,7 @@ namespace IntegratedConfigurationManager.Rows
         private readonly Color _setColor;
         private readonly Color _emptyColor;
         private readonly bool _shortcut;
+        private readonly UnityEngine.Events.UnityAction _onClick;
 
         private Coroutine _capture;
         private bool _hadCmOverride;
@@ -37,9 +38,10 @@ namespace IntegratedConfigurationManager.Rows
             _text = _button.GetComponentInChildren<TMP_Text>(true);
             _setColor = setColor;
             _emptyColor = emptyColor;
-            _shortcut = setting.SettingType == typeof(KeyboardShortcut);
+            _shortcut = ConfigSource.IsShortcutType(setting.SettingType);
 
-            _button.onClick.AddListener(StartCapture);
+            _onClick = (System.Action)StartCapture;
+            _button.onClick.AddListener(_onClick);
             Refresh();
             ApplyCommon();
 
@@ -68,17 +70,9 @@ namespace IntegratedConfigurationManager.Rows
 
             object value = DisplayValue();
             List<KeyCode> keys = new List<KeyCode>();
-            if (value is KeyboardShortcut)
+            if (value != null && ConfigSource.IsShortcutType(value.GetType()))
             {
-                KeyboardShortcut shortcut = (KeyboardShortcut)value;
-                if (shortcut.MainKey != KeyCode.None)
-                {
-                    keys.Add(shortcut.MainKey);
-                    foreach (KeyCode modifier in shortcut.Modifiers)
-                    {
-                        keys.Add(modifier);
-                    }
-                }
+                keys = ConfigSource.ShortcutKeys(value);
             }
             else if (value is KeyCode && (KeyCode)value != KeyCode.None)
             {
@@ -166,7 +160,7 @@ namespace IntegratedConfigurationManager.Rows
                         }
                         if (_shortcut)
                         {
-                            SetValue(new KeyboardShortcut(key, modifiers.ToArray()));
+                            SetValue(ConfigSource.CreateShortcut(Setting.SettingType, key, modifiers.ToArray()));
                         }
                         else
                         {
@@ -221,7 +215,7 @@ namespace IntegratedConfigurationManager.Rows
 
         public override void Dispose()
         {
-            _button.onClick.RemoveListener(StartCapture);
+            _button.onClick.RemoveListener(_onClick);
             if (IsCapturing)
             {
                 StopCapture();

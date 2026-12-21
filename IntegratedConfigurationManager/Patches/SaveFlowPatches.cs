@@ -2,11 +2,11 @@ using System.Reflection;
 using EFT.Settings;
 using EFT.UI.Settings;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace IntegratedConfigurationManager.Patches
 {
-    public class HasSameSettingsPatch : ModulePatch
+    internal class HasSameSettingsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
@@ -23,7 +23,7 @@ namespace IntegratedConfigurationManager.Patches
         }
     }
 
-    public class SaveSettingsPatch : ModulePatch
+    internal class SaveSettingsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
@@ -37,7 +37,7 @@ namespace IntegratedConfigurationManager.Patches
         }
     }
 
-    public class ApplyOldSettingsPatch : ModulePatch
+    internal class ApplyOldSettingsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {

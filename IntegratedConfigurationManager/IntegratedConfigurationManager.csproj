@@ -1,38 +1,39 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>IntegratedConfigurationManager</AssemblyName>
     <RootNamespace>IntegratedConfigurationManager</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <Version>1.1.0</Version>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>2.0.0</Version>
     <Product>Integrated Configuration Manager</Product>
     <Company>Sage</Company>
+    <Copyright>Copyright © 2026 Sage. All Rights Reserved.</Copyright>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.UI"><HintPath>$(ManagedDir)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.UIModule"><HintPath>$(ManagedDir)\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(ManagedDir)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(ManagedDir)\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Unity.TextMeshPro"><HintPath>$(ManagedDir)\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Comfort"><HintPath>$(ManagedDir)\Comfort.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Comfort.Unity"><HintPath>$(ManagedDir)\Comfort.Unity.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Sirenix.Serialization"><HintPath>$(ManagedDir)\Sirenix.Serialization.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="BepInEx"><HintPath>$(BepInExCore)\BepInEx.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>$(BepInExCore)\0Harmony.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="ConfigurationManager"><HintPath>$(SptPlugins)\ConfigurationManager\ConfigurationManager.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="spt-reflection"><HintPath>$(SptPlugins)\spt-reflection.dll</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.7" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.86" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Modules" Version="5.0.0-pre.202612152000" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Reference Include="ConfigurationManager"><HintPath>$(ConfigManagerDir)\ConfigurationManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx.KeyboardShortcut"><HintPath>$(ConfigManagerDir)\BepInEx.KeyboardShortcut.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <Target Name="CheckSptDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(SptDir)' == '' Or !Exists('$(ConfigManagerDir)\ConfigurationManager.dll')"
+           Text="ConfigurationManager.dll not found in '$(ConfigManagerDir)'. Copy Directory.Build.user.props.example to Directory.Build.user.props and set SptDir to your SPT 5.0 folder." />
+  </Target>
+
   <Target Name="CopyToGame" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SptDir)\BepInEx\plugins\IntegratedConfigurationManager" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BepInExDir)\plugins\IntegratedConfigurationManager" />
   </Target>
 
 </Project>

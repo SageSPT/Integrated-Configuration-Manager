@@ -11,18 +11,20 @@ namespace IntegratedConfigurationManager.Rows
         private readonly TMP_InputField _input;
 
         private int _editEndedFrame = -10;
+        private readonly UnityEngine.Events.UnityAction<string> _onEndEdit;
 
         public TextRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
         {
-            SetName(root.transform.Find("Caption").GetComponent<TextMeshProUGUI>());
+            SetName(root.transform.Find("Text").GetComponent<TextMeshProUGUI>());
             _input = root.GetComponentInChildren<TMP_InputField>(true);
 
             _input.readOnly = IsReadOnly;
             _input.characterLimit = 0;
             _input.characterValidation = ValidationFor(setting.SettingType);
 
-            _input.onEndEdit.AddListener(OnEndEdit);
+            _onEndEdit = (Action<string>)OnEndEdit;
+            _input.onEndEdit.AddListener(_onEndEdit);
             Refresh();
             ApplyCommon();
         }
@@ -91,7 +93,7 @@ namespace IntegratedConfigurationManager.Rows
 
         public override void Dispose()
         {
-            _input.onEndEdit.RemoveListener(OnEndEdit);
+            _input.onEndEdit.RemoveListener(_onEndEdit);
         }
     }
 }

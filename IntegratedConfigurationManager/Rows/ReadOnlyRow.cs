@@ -5,6 +5,8 @@ using ConfigurationManager;
 using TMPro;
 using UnityEngine;
 
+#pragma warning disable CS0618
+
 namespace IntegratedConfigurationManager.Rows
 {
     internal class ReadOnlyRow : SettingRow
@@ -14,7 +16,7 @@ namespace IntegratedConfigurationManager.Rows
         public ReadOnlyRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
         {
-            SetName(root.transform.Find("Caption").GetComponent<TextMeshProUGUI>());
+            SetName(root.transform.Find("Text").GetComponent<TextMeshProUGUI>());
             _input = root.GetComponentInChildren<TMP_InputField>(true);
             _input.readOnly = true;
             _input.characterLimit = 0;

@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP;
 using ConfigurationManager;
 using UnityEngine;
+
+#pragma warning disable CS0618
 
 namespace IntegratedConfigurationManager
 {
@@ -43,9 +45,20 @@ namespace IntegratedConfigurationManager
             return (ConfigEntryBase)_entryProperty.GetValue(setting, null);
         }
 
+        public static bool IsCmLoaded()
+        {
+            PluginInfo info;
+            return IL2CPPChainloader.Instance.Plugins.TryGetValue(CmGuid, out info) && info.Instance is BasePlugin;
+        }
+
+        private static BasePlugin CmPlugin()
+        {
+            return (BasePlugin)IL2CPPChainloader.Instance.Plugins[CmGuid].Instance;
+        }
+
         public static bool HideSingleSections()
         {
-            BaseUnityPlugin cm = Chainloader.PluginInfos[CmGuid].Instance;
+            BasePlugin cm = CmPlugin();
             ConfigEntry<bool> entry;
             if (cm.Config.TryGetEntry<bool>("General", "Hide single sections", out entry))
             {
@@ -90,7 +103,7 @@ namespace IntegratedConfigurationManager
 
         public static ConfigurationManager.ConfigurationManager GetCm()
         {
-            return Chainloader.PluginInfos[CmGuid].Instance as ConfigurationManager.ConfigurationManager;
+            return CmPlugin() as ConfigurationManager.ConfigurationManager;
         }
 
         public static string[] SplitSearch(string search)
@@ -102,7 +115,6 @@ namespace IntegratedConfigurationManager
             return search.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
         }
 
-        // same rules as Configuration Manager's own search box: every word has to show up somewhere
         private static bool MatchesSearch(SettingEntryBase setting, string[] terms)
         {
             object current = null;
@@ -127,13 +139,13 @@ namespace IntegratedConfigurationManager
 
         public static bool ShowAdvanced()
         {
-            return ReadFilter(Chainloader.PluginInfos[CmGuid].Instance, "Show advanced", false);
+            return ReadFilter(CmPlugin(), "Show advanced", false);
         }
 
         public static void SetShowAdvanced(bool value)
         {
             ConfigEntry<bool> entry;
-            if (Chainloader.PluginInfos[CmGuid].Instance.Config.TryGetEntry<bool>("Filtering", "Show advanced", out entry))
+            if (CmPlugin().Config.TryGetEntry<bool>("Filtering", "Show advanced", out entry))
             {
                 entry.Value = value;
             }
@@ -141,29 +153,24 @@ namespace IntegratedConfigurationManager
 
         public static void OpenLog()
         {
-            try
-            {
-                Type utils = typeof(SettingEntryBase).Assembly.GetType("ConfigurationManager.Utilities.Utils");
-                MethodInfo openLog = utils != null ? utils.GetMethod("OpenLog", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) : null;
-                if (openLog != null)
-                {
-                    openLog.Invoke(null, null);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                Exception inner = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
-                Plugin.Log.LogDebug("Configuration Manager couldn't open the log, trying BepInEx's: " + inner.Message);
-            }
-
             string path = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "LogOutput.log");
             if (!System.IO.File.Exists(path))
             {
-                Plugin.Log.LogWarning("no log file found to open");
+                Plugin.Log.LogWarning("no log file found to open at " + path);
                 return;
             }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log.LogWarning("couldn't open " + path + ": " + ex.Message);
+                }
+            });
         }
 
         public static List<PluginEntry> Collect(string search = null)
@@ -171,7 +178,7 @@ namespace IntegratedConfigurationManager
             List<PluginEntry> result = new List<PluginEntry>();
             string[] terms = SplitSearch(search);
 
-            BaseUnityPlugin cm = Chainloader.PluginInfos[CmGuid].Instance;
+            BasePlugin cm = CmPlugin();
             bool showAdvanced = ReadFilter(cm, "Show advanced", false);
             bool showKeybinds = ReadFilter(cm, "Show keybinds", true);
             bool showSettings = ReadFilter(cm, "Show settings", true);
@@ -192,7 +199,6 @@ namespace IntegratedConfigurationManager
             {
                 if (terms.Length > 0)
                 {
-                    // like Configuration Manager, searching looks through everything regardless of the filters
                     if (!MatchesSearch(setting, terms))
                     {
                         continue;
@@ -270,10 +276,44 @@ namespace IntegratedConfigurationManager
 
         public static bool IsKeyboardShortcut(SettingEntryBase setting)
         {
-            return setting.SettingType == typeof(KeyboardShortcut) || setting.SettingType == typeof(KeyCode);
+            return IsShortcutType(setting.SettingType) || setting.SettingType == typeof(KeyCode);
         }
 
-        private static bool ReadFilter(BaseUnityPlugin cm, string key, bool fallback)
+        private const string Il2CppShortcutName = "BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut";
+
+        public static bool IsShortcutType(Type type)
+        {
+            return type == typeof(KeyboardShortcut) || (type != null && type.FullName == Il2CppShortcutName);
+        }
+
+        public static List<KeyCode> ShortcutKeys(object shortcut)
+        {
+            List<KeyCode> keys = new List<KeyCode>();
+            if (shortcut == null || !IsShortcutType(shortcut.GetType()))
+            {
+                return keys;
+            }
+            Type type = shortcut.GetType();
+            KeyCode main = (KeyCode)type.GetProperty("MainKey").GetValue(shortcut, null);
+            if (main == KeyCode.None)
+            {
+                return keys;
+            }
+            keys.Add(main);
+            IEnumerable<KeyCode> modifiers = (IEnumerable<KeyCode>)type.GetProperty("Modifiers").GetValue(shortcut, null);
+            if (modifiers != null)
+            {
+                keys.AddRange(modifiers);
+            }
+            return keys;
+        }
+
+        public static object CreateShortcut(Type type, KeyCode main, KeyCode[] modifiers)
+        {
+            return Activator.CreateInstance(type, main, modifiers);
+        }
+
+        private static bool ReadFilter(BasePlugin cm, string key, bool fallback)
         {
             ConfigEntry<bool> entry;
             if (cm.Config.TryGetEntry<bool>("Filtering", key, out entry))

@@ -3,7 +3,6 @@ using System.Text;
 
 namespace IntegratedConfigurationManager
 {
-    // Wraps the words being searched for in TextMeshPro highlight tags.
     internal static class SearchHighlight
     {
         private const string Open = "<mark=#E6C35C40><color=#FFE38F>";
@@ -47,7 +46,6 @@ namespace IntegratedConfigurationManager
                 return text;
             }
 
-            // leave any rich text tags the mod author put in their own text alone
             for (int i = 0; i < text.Length; i++)
             {
                 if (text[i] != '<')

@@ -1,9 +1,8 @@
 <Project>
-  <PropertyGroup>
-    <SptDir>H:\SPT 4.1</SptDir>
-    <ManagedDir>$(SptDir)\EscapeFromTarkov_Data\Managed</ManagedDir>
-    <BepInExCore>$(SptDir)\BepInEx\core</BepInExCore>
-    <SptPlugins>$(SptDir)\BepInEx\plugins\spt</SptPlugins>
-  </PropertyGroup>
   <Import Project="Directory.Build.user.props" Condition="Exists('Directory.Build.user.props')" />
+
+  <PropertyGroup>
+    <BepInExDir>$(SptDir)\BepInEx</BepInExDir>
+    <ConfigManagerDir Condition="'$(ConfigManagerDir)' == ''">$(BepInExDir)\plugins\sptushonka\ConfigurationManager</ConfigManagerDir>
+  </PropertyGroup>
 </Project>

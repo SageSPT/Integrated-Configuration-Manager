@@ -25,7 +25,7 @@ namespace IntegratedConfigurationManager.Rows
         public override void Refresh()
         {
             object value = DisplayValue();
-            _toggle.UpdateValue(value is bool && (bool)value, false);
+            _toggle.SetValueSilently(value is bool && (bool)value);
         }
 
         private void OnToggled(bool value)

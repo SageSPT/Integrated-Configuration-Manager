@@ -9,22 +9,22 @@ using Object = UnityEngine.Object;
 
 namespace IntegratedConfigurationManager
 {
-    // The Configuration Manager style header controls: advanced filter, open log, close, search, clear, expand all.
     internal class TabToolbar
     {
         public const string ExpandText = "Expand All";
         public const string CollapseText = "Collapse All";
 
-        private const float RowLeft = 327f;
-        private const float TopPadding = 16f;
-        private const float BottomPadding = 11f;
-        private const float RowHeight = 38f;
+        public const float TopPadding = 16f;
+        public const float BottomPadding = 11f;
+        public const float RowHeight = 38f;
         private const float RowGap = 10f;
-        private const float DefaultLabelGap = 20f;
         private const float BarSpacing = 36f;
+        private const float CheckboxGap = 12f;
+        private const float CheckboxWidth = 35f;
+        private const float TopBoxWidth = 350f;
+        private const float LabelGap = 20f;
         private const float ButtonHeight = 34f;
         private const int ButtonFontSize = 18;
-        // EFT's screen buttons are plain text, so they only need a little breathing room
         private const float ButtonPadding = 12f;
 
         public UpdatableToggle Advanced;
@@ -36,7 +36,6 @@ namespace IntegratedConfigurationManager
         public CanvasGroup PickerGroup;
         public CanvasGroup AdvancedGroup;
 
-        // height the top panel needs to fit every toolbar row
         public float PanelHeight;
 
         public static TabToolbar Build(SettingsScreen screen, RectTransform topPanel, RectTransform pickerRow, RowTemplates templates)
@@ -53,15 +52,16 @@ namespace IntegratedConfigurationManager
             float searchY = -(TopPadding + RowHeight + RowGap);
             float panelWidth = topPanel.rect.width;
 
-            RectTransform searchRow = BuildSearchRow(toolbar, topPanel, templates, RowLeft, searchY);
-            float rowLeft = CenterLabeledRows(panelWidth, pickerRow, pickerRow.Find("Text"), searchRow, searchRow.Find("Caption"));
+            RectTransform searchRow = BuildSearchRow(toolbar, topPanel, templates, searchY);
+            float labelWidth = Mathf.Max(LabelWidth(pickerRow), LabelWidth(searchRow));
+            PlaceRow(pickerRow, pickerRow.anchoredPosition.y, labelWidth);
+            PlaceRow(searchRow, searchY, labelWidth);
 
             RectTransform toggles = NewGroup("ToolbarToggles", topPanel, BarSpacing);
             toolbar.Advanced = BuildToggle(templates, toggles, "AdvancedSettingsToggle", "Advanced settings", out toolbar.AdvancedGroup);
             CanvasGroup unused;
             toolbar.PluginOnly = BuildToggle(templates, toggles, "PluginOnlyToggle", "Search this plugin only", out unused);
 
-            // Clear lives with the other buttons so nothing hangs off the side of the search row
             RectTransform bar = NewGroup("ToolbarButtons", topPanel, BarSpacing);
             toolbar.Clear = MakeButton(buttonSource, bar, "ClearButton", "Clear Search");
             toolbar.ExpandAll = MakeButton(buttonSource, bar, "ExpandAllButton", ExpandText);
@@ -74,58 +74,58 @@ namespace IntegratedConfigurationManager
 
             toolbar.PanelHeight = -barY + RowHeight + BottomPadding;
 
-            Plugin.Log.LogInfo("toolbar layout: panel width " + panelWidth + ", rows start at " + rowLeft + ", box width " + searchRow.sizeDelta.x
-                + ", toggles width " + togglesWidth + ", buttons width " + barWidth);
+            Plugin.Log.LogDebug("toolbar layout: panel width " + panelWidth + ", toggles width " + togglesWidth + ", buttons width " + barWidth);
 
             return toolbar;
         }
 
-        // The picker and search rows are a box with its label hanging off the left. Center label and box together,
-        // using the wider label for both rows so the labels share a right edge and the boxes stay lined up.
-        private static float CenterLabeledRows(float panelWidth, RectTransform pickerRow, Transform pickerLabel, RectTransform searchRow, Transform searchLabel)
+        public static void PlaceRow(RectTransform row, float y, float labelWidth = -1f)
         {
-            float boxWidth = pickerRow.sizeDelta.x;
-            if (panelWidth <= 0f)
+            TMP_Text label = row.Find("Text").GetComponent<TMP_Text>();
+            Transform box = row.Find("Dropdown") ?? row.Find("Value Input");
+            if (labelWidth < 0f)
             {
-                return RowLeft;
+                labelWidth = LabelWidth(label);
             }
 
-            float labelWidth = Mathf.Max(LabelWidth(pickerLabel), LabelWidth(searchLabel));
-            float gap = LabelGap(pickerRow, pickerLabel);
-            float unitWidth = labelWidth + gap + boxWidth;
-            float rowLeft = (panelWidth - unitWidth) / 2f + labelWidth + gap;
+            label.enableWordWrapping = false;
+            label.alignment = TextAlignmentOptions.MidlineRight;
+            RectTransform labelRect = label.rectTransform;
+            labelRect.anchorMin = new Vector2(0f, 0f);
+            labelRect.anchorMax = new Vector2(0f, 1f);
+            labelRect.pivot = new Vector2(0f, 0.5f);
+            labelRect.anchoredPosition = Vector2.zero;
+            labelRect.sizeDelta = new Vector2(labelWidth, 0f);
 
-            pickerRow.anchoredPosition = new Vector2(rowLeft, pickerRow.anchoredPosition.y);
-            searchRow.anchoredPosition = new Vector2(rowLeft, searchRow.anchoredPosition.y);
-            Plugin.Log.LogInfo("label column: widest label " + labelWidth + ", gap " + gap);
-            return rowLeft;
+            RectTransform boxRect = box.Rect();
+            boxRect.sizeDelta = new Vector2(TopBoxWidth, boxRect.sizeDelta.y);
+
+            row.anchorMin = new Vector2(0.5f, 1f);
+            row.anchorMax = new Vector2(0.5f, 1f);
+            row.pivot = new Vector2(0.5f, 1f);
+            row.sizeDelta = new Vector2(labelWidth + LabelGap + TopBoxWidth, row.sizeDelta.y);
+            row.anchoredPosition = new Vector2(0f, y);
         }
 
-        private static float LabelWidth(Transform label)
+        public static float LabelWidth(RectTransform row)
         {
-            TMP_Text text = label != null ? label.GetComponent<TMP_Text>() : null;
-            return text != null ? text.GetPreferredValues(text.text).x : 0f;
+            return LabelWidth(row.Find("Text").GetComponent<TMP_Text>());
         }
 
-        // distance from the label's right edge to the box, which starts at the row's left edge
-        private static float LabelGap(RectTransform row, Transform label)
+        private static float LabelWidth(TMP_Text label)
         {
-            RectTransform rect = label as RectTransform;
-            if (rect == null)
-            {
-                return DefaultLabelGap;
-            }
-            float labelRight = rect.anchorMax.x * row.rect.width + rect.offsetMax.x;
-            return labelRight < 0f ? -labelRight : DefaultLabelGap;
+            return label.GetPreferredValues(label.text).x + 2f;
         }
 
         private static float Center(RectTransform group, float y, float panelWidth)
         {
             float width = GroupWidth(group, BarSpacing);
+            group.anchorMin = new Vector2(0.5f, 1f);
+            group.anchorMax = new Vector2(0.5f, 1f);
             group.sizeDelta = new Vector2(width, RowHeight);
             group.pivot = new Vector2(0.5f, 1f);
             group.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-            group.anchoredPosition = new Vector2(panelWidth > 0f ? panelWidth / 2f : RowLeft + width / 2f, y);
+            group.anchoredPosition = new Vector2(0f, y);
             if (panelWidth > 0f && width > panelWidth)
             {
                 Plugin.Log.LogWarning(group.name + " is wider than the settings panel (" + width + " > " + panelWidth + ")");
@@ -133,13 +133,12 @@ namespace IntegratedConfigurationManager
             return width;
         }
 
-        private static RectTransform BuildSearchRow(TabToolbar toolbar, RectTransform topPanel, RowTemplates templates, float x, float y)
+        private static RectTransform BuildSearchRow(TabToolbar toolbar, RectTransform topPanel, RowTemplates templates, float y)
         {
             GameObject row = Object.Instantiate(templates.Text, topPanel, false);
             row.name = "SearchRow";
-            RowTemplates.StripHoverTriggers(row);
 
-            row.transform.Find("Caption").GetComponent<TextMeshProUGUI>().text = "Search";
+            row.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = "Search";
 
             TMP_InputField input = row.GetComponentInChildren<TMP_InputField>(true);
             input.readOnly = false;
@@ -151,11 +150,8 @@ namespace IntegratedConfigurationManager
             input.SetTextWithoutNotify(string.Empty);
             toolbar.Search = input;
 
-            RectTransform rect = (RectTransform)row.transform;
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(0f, 1f);
-            rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(x, y);
+            RectTransform rect = row.Rect();
+            PlaceRow(rect, y);
             return rect;
         }
 
@@ -163,31 +159,31 @@ namespace IntegratedConfigurationManager
         {
             GameObject row = Object.Instantiate(templates.Toggle, parent, false);
             row.name = name;
-            RowTemplates.StripHoverTriggers(row);
 
             TextMeshProUGUI label = row.transform.Find("Label").GetComponent<TextMeshProUGUI>();
             label.text = text;
             label.enableWordWrapping = false;
-
-            // shrink the full width settings row down to the checkbox and its label:
-            // pin the label to the row's left edge where it already sits, sized to its text
-            RectTransform rowRect = (RectTransform)row.transform;
-            RectTransform labelRect = label.rectTransform;
-            float labelLeft = labelRect.anchorMin.x * rowRect.rect.width + labelRect.offsetMin.x;
             float labelWidth = label.GetPreferredValues(label.text).x + 4f;
+            SetPreferredWidth(label.gameObject, labelWidth);
 
-            labelRect.anchorMin = new Vector2(0f, labelRect.anchorMin.y);
-            labelRect.anchorMax = new Vector2(0f, labelRect.anchorMax.y);
-            labelRect.pivot = new Vector2(0f, labelRect.pivot.y);
-            labelRect.anchoredPosition = new Vector2(labelLeft, labelRect.anchoredPosition.y);
-            labelRect.sizeDelta = new Vector2(labelWidth, labelRect.sizeDelta.y);
+            Transform box = row.transform.Find("BG");
+            if (box != null)
+            {
+                SetPreferredWidth(box.gameObject, CheckboxWidth);
+                Image boxImage = box.GetComponent<Image>();
+                if (boxImage != null)
+                {
+                    boxImage.color = new Color(0f, 0f, 0f, 0f);
+                }
+            }
 
-            float width = labelLeft + labelWidth;
-            rowRect.anchorMin = new Vector2(0f, 1f);
-            rowRect.anchorMax = new Vector2(0f, 1f);
-            rowRect.sizeDelta = new Vector2(width, rowRect.sizeDelta.y);
-            Plugin.Log.LogDebug(name + ": label starts at " + labelLeft + ", text " + labelWidth + ", total " + width);
+            HorizontalLayoutGroup rowLayout = row.GetComponent<HorizontalLayoutGroup>();
+            if (rowLayout != null)
+            {
+                rowLayout.spacing = CheckboxGap;
+            }
 
+            float width = labelWidth + CheckboxGap + CheckboxWidth;
             LayoutElement layout = row.GetComponent<LayoutElement>() ?? row.AddComponent<LayoutElement>();
             layout.minWidth = width;
             layout.preferredWidth = width;
@@ -202,6 +198,14 @@ namespace IntegratedConfigurationManager
                 throw new Exception("toggle row has no UpdatableToggle");
             }
             return toggle;
+        }
+
+        private static void SetPreferredWidth(GameObject go, float width)
+        {
+            LayoutElement layout = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
+            layout.minWidth = width;
+            layout.preferredWidth = width;
+            layout.flexibleWidth = 0f;
         }
 
         private static DefaultUIButton MakeButton(DefaultUIButton source, Transform parent, string name, string text)
@@ -226,7 +230,7 @@ namespace IntegratedConfigurationManager
             button.SetTooltips(null, null);
             button.SetRawText(text, ButtonFontSize);
 
-            RectTransform rect = (RectTransform)go.transform;
+            RectTransform rect = go.Rect();
 
             LayoutElement layout = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
             layout.flexibleWidth = 0f;
@@ -244,7 +248,6 @@ namespace IntegratedConfigurationManager
             }
         }
 
-        // sized to the text it shows right now, so a centered row stays centered when the text changes
         private static void FitToText(DefaultUIButton button, string text)
         {
             float width = TextWidth(button, text) + ButtonPadding;
@@ -254,7 +257,7 @@ namespace IntegratedConfigurationManager
                 layout.minWidth = width;
                 layout.preferredWidth = width;
             }
-            RectTransform rect = (RectTransform)button.transform;
+            RectTransform rect = button.Rect();
             rect.sizeDelta = new Vector2(width, ButtonHeight);
         }
 
@@ -269,9 +272,9 @@ namespace IntegratedConfigurationManager
 
         private static RectTransform NewGroup(string name, Transform parent, float spacing)
         {
-            GameObject go = new GameObject(name, typeof(RectTransform));
+            GameObject go = Il2CppUtil.NewUiObject(name);
             go.transform.SetParent(parent, false);
-            RectTransform rect = (RectTransform)go.transform;
+            RectTransform rect = go.Rect();
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
@@ -289,10 +292,10 @@ namespace IntegratedConfigurationManager
         private static float GroupWidth(RectTransform group, float spacing)
         {
             List<float> widths = new List<float>();
-            foreach (Transform child in group)
+            foreach (Transform child in group.Children())
             {
                 LayoutElement layout = child.GetComponent<LayoutElement>();
-                widths.Add(layout != null ? layout.preferredWidth : ((RectTransform)child).sizeDelta.x);
+                widths.Add(layout != null ? layout.preferredWidth : child.Rect().sizeDelta.x);
             }
             float total = 0f;
             foreach (float w in widths)

@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using EFT.UI;
 using EFT.UI.Settings;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,8 +15,6 @@ namespace IntegratedConfigurationManager
 
         private const string Caption = "PLUGINS";
         private const string PickerLabel = "Plugin";
-
-        private static readonly FieldInfo TabsField = AccessTools.Field(typeof(SettingsScreen), "_tabs");
 
         private static SettingsScreen _builtFor;
         private static PluginsSettingsTab _tab;
@@ -84,30 +80,37 @@ namespace IntegratedConfigurationManager
 
             Object.DestroyImmediate(root.GetComponent<GameSettingsTab>());
 
-            Transform topPanel = root.transform.Find("Image/Nickname Panel");
-            Transform content = root.transform.Find("Image/Scroll View/Viewport/Other Settings");
+            Transform topPanel = root.transform.Find(TopPanelPath);
+            Transform scrollView = root.transform.Find(ScrollViewPath);
+            ScrollRect scroll = scrollView != null ? scrollView.GetComponent<ScrollRect>() : null;
+            RectTransform content = scroll != null ? scroll.content : null;
             if (topPanel == null || content == null)
             {
                 Object.Destroy(holder);
-                throw new Exception("Game tab layout changed, didn't find Image/Nickname Panel or the scroll content");
+                throw new Exception("Game tab layout changed, didn't find " + TopPanelPath + " or the " + ScrollViewPath + " list");
             }
 
             DestroyChildren(topPanel);
             DestroyChildren(content);
+            VerticalLayoutGroup list = content.GetComponent<VerticalLayoutGroup>();
+            if (list != null)
+            {
+                list.padding.bottom = list.padding.top;
+            }
 
-            DropDownBox picker = BuildPickerRow(source.transform, topPanel);
-
-            GameObject templateHolder = new GameObject("Templates", typeof(RectTransform));
+            GameObject templateHolder = Il2CppUtil.NewUiObject("Templates");
             templateHolder.SetActive(false);
             templateHolder.transform.SetParent(root.transform, false);
             TMP_Text tabLabel = screen._gameButton.SpawnableToggle._headerLabel;
-            RowTemplates templates = RowTemplates.Create(source.transform, screen._controlsSettingsTabScreen, tabLabel, templateHolder.transform);
+            RowTemplates templates = RowTemplates.Create(screen._gameSettingsScreen, screen._controlsSettingsTabScreen, tabLabel, templateHolder.transform);
+
+            DropDownBox picker = BuildPickerRow(templates, topPanel);
 
             TabToolbar toolbar = null;
             int childrenBefore = topPanel.childCount;
             try
             {
-                toolbar = TabToolbar.Build(screen, (RectTransform)topPanel, (RectTransform)topPanel.Find("PluginPicker"), templates);
+                toolbar = TabToolbar.Build(screen, topPanel.Rect(), topPanel.Find("PluginPicker").Rect(), templates);
             }
             catch (Exception ex)
             {
@@ -119,12 +122,11 @@ namespace IntegratedConfigurationManager
                 toolbar = null;
             }
 
-            ShrinkTopPanel(root.transform, topPanel, toolbar != null ? toolbar.PanelHeight : DefaultPanelHeight);
-
-            ScrollRect scroll = root.transform.Find("Image/Scroll View").GetComponent<ScrollRect>();
+            ShrinkTopPanel(topPanel, scrollView, toolbar != null ? toolbar.PanelHeight : DefaultPanelHeight);
+            MatchTopEdge(screen, root.transform.Find("Container").Rect());
 
             _tab = root.AddComponent<PluginsSettingsTab>();
-            _tab.Init(picker, (RectTransform)content, scroll, templates, toolbar);
+            _tab.Init(picker, content, scroll, templates, toolbar);
 
             root.SetActive(false);
             root.transform.SetParent(tabParent, false);
@@ -133,57 +135,57 @@ namespace IntegratedConfigurationManager
             Object.Destroy(holder);
         }
 
-        private const float DefaultPanelHeight = 16f + 38f + 11f;
+        private const string TopPanelPath = "Container/Nickname Panel";
+        private const string ScrollViewPath = "Container/Scroll View";
+        private const float DefaultPanelHeight = TabToolbar.TopPadding + TabToolbar.RowHeight + TabToolbar.BottomPadding;
 
-        private static void ShrinkTopPanel(Transform root, Transform topPanel, float newHeight)
+        private static void ShrinkTopPanel(Transform topPanel, Transform scrollView, float newHeight)
         {
-            RectTransform panel = (RectTransform)topPanel;
-            RectTransform scrollView = (RectTransform)root.Find("Image/Scroll View");
+            RectTransform panel = topPanel.Rect();
+            RectTransform scrollRect = scrollView.Rect();
 
             float freed = panel.sizeDelta.y - newHeight;
 
             panel.sizeDelta = new Vector2(panel.sizeDelta.x, newHeight);
 
-            scrollView.anchoredPosition = new Vector2(scrollView.anchoredPosition.x, scrollView.anchoredPosition.y + freed);
-            scrollView.sizeDelta = new Vector2(scrollView.sizeDelta.x, scrollView.sizeDelta.y + freed);
+            scrollRect.anchoredPosition = new Vector2(scrollRect.anchoredPosition.x, scrollRect.anchoredPosition.y + freed);
+            scrollRect.sizeDelta = new Vector2(scrollRect.sizeDelta.x, scrollRect.sizeDelta.y + freed);
         }
 
-        private static DropDownBox BuildPickerRow(Transform gameTab, Transform topPanel)
+        private static void MatchTopEdge(SettingsScreen screen, RectTransform container)
         {
-            Transform template = gameTab.Find("Image/Scroll View/Viewport/Other Settings/Common/InterfaceLanguage");
-            if (template == null)
+            RectTransform gameTab = screen._gameSettingsScreen.Rect();
+            RectTransform reference = screen._graphicsSettingsScreen != null ? screen._graphicsSettingsScreen.Rect() : null;
+            if (container == null || reference == null)
             {
-                throw new Exception("didn't find the InterfaceLanguage row on the Game tab");
+                return;
+            }
+            if (gameTab.anchorMax.y != 1f || container.anchorMax.y != 1f || reference.anchorMax.y != 1f)
+            {
+                Plugin.Log.LogWarning("settings tab anchors changed, leaving the PLUGINS panel's top edge where the Game tab has it");
+                return;
             }
 
-            GameObject row = Object.Instantiate(template.gameObject, topPanel, false);
+            float containerTop = -gameTab.offsetMax.y - container.offsetMax.y;
+            float referenceTop = -reference.offsetMax.y;
+            float raise = containerTop - referenceTop;
+            if (raise > 0f)
+            {
+                container.offsetMax = new Vector2(container.offsetMax.x, container.offsetMax.y + raise);
+            }
+        }
+
+        private static DropDownBox BuildPickerRow(RowTemplates templates, Transform topPanel)
+        {
+            GameObject row = Object.Instantiate(templates.Dropdown, topPanel, false);
             row.name = "PluginPicker";
-
-            LocalizedText[] localized = row.GetComponentsInChildren<LocalizedText>(true);
-            foreach (LocalizedText text in localized)
-            {
-                Object.DestroyImmediate(text);
-            }
-
-            HoverTrigger[] triggers = row.GetComponentsInChildren<HoverTrigger>(true);
-            foreach (HoverTrigger trigger in triggers)
-            {
-                Object.DestroyImmediate(trigger);
-            }
-
-            TextMeshProUGUI label = row.transform.Find("Text").GetComponent<TextMeshProUGUI>();
-            label.text = PickerLabel;
-
-            RectTransform rect = (RectTransform)row.transform;
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(0f, 1f);
-            rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(327f, -16f);
+            row.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = PickerLabel;
+            TabToolbar.PlaceRow(row.Rect(), -TabToolbar.TopPadding);
 
             DropDownBox picker = row.GetComponentInChildren<DropDownBox>(true);
             if (picker == null)
             {
-                throw new Exception("InterfaceLanguage row has no DropDownBox anymore");
+                throw new Exception("dropdown row has no DropDownBox");
             }
             return picker;
         }
@@ -218,9 +220,9 @@ namespace IntegratedConfigurationManager
             _button = button;
 
             AnimatedToggle toggle = button.SpawnedObject;
-            toggle.onValueChanged.AddListener(delegate (bool isOn)
+            toggle.onValueChanged.AddListener((Action<bool>)delegate (bool isOn)
             {
-                if (isOn)
+                if (isOn && screen != null)
                 {
                     screen.ShowScreen(Group);
                 }
@@ -229,11 +231,21 @@ namespace IntegratedConfigurationManager
 
         private static void Register()
         {
-            Dictionary<SettingsScreen.ESettingsGroup, SettingsScreen.SettingsGroupObjects> tabs =
-                (Dictionary<SettingsScreen.ESettingsGroup, SettingsScreen.SettingsGroupObjects>)TabsField.GetValue(null);
-            tabs[Group] = new SettingsScreen.SettingsGroupObjects(_tab, _button);
+            SettingsScreen._tabs[Group] = new SettingsScreen.SettingsGroupObjects(_tab, _button);
 
             _builtFor.Add(_tab);
+        }
+
+        public static void FixCurrentGroup(SettingsScreen screen, SettingsScreen.SettingsScreenController controller)
+        {
+            if (controller == null || controller.CurrentGroup != Group)
+            {
+                return;
+            }
+            if (_builtFor != screen || _tab == null || _button == null)
+            {
+                controller.CurrentGroup = SettingsScreen.ESettingsGroup.Game;
+            }
         }
 
         public static void OnScreenClosed()

@@ -10,13 +10,17 @@ namespace IntegratedConfigurationManager
 {
     internal class RowTemplates
     {
-        private const string Rows = "Image/Scroll View/Viewport/Other Settings/";
+        public const float RowWidth = 750f;
 
-        private const float SectionPadding = 327f;
-        private const float SliderSectionPadding = 2f;
+        private const float HeaderFontSize = 22f;
+        private const float HeaderHeight = 45f;
+        private const float SeparatorHeight = 1f;
+        private const float TextInset = 8f;
+        private static readonly Color HeaderColor = new Color(0.937f, 0.910f, 0.820f, 1f);
+        private static readonly Color SeparatorColor = new Color(0.361f, 0.376f, 0.380f, 0.5f);
 
-        public GameObject Section;
         public GameObject Header;
+        public GameObject Separator;
         public GameObject Toggle;
         public GameObject Dropdown;
         public GameObject Slider;
@@ -25,73 +29,100 @@ namespace IntegratedConfigurationManager
         public Color KeySetColor;
         public Color KeyEmptyColor;
 
-        private const float HeaderFontSize = 22f;
-
-        public static RowTemplates Create(Transform gameTab, ControlSettingsTab controlsTab, TMP_Text tabLabel, Transform holder)
+        public static RowTemplates Create(GameSettingsTab gameTab, ControlSettingsTab controlsTab, TMP_Text tabLabel, Transform holder)
         {
+            if (gameTab._dropDownTemplate == null || gameTab._floatSliderTemplate == null || gameTab._toggleTemplate == null)
+            {
+                throw new Exception("Game tab is missing one of its row prefabs");
+            }
+
             RowTemplates templates = new RowTemplates();
+            templates.Dropdown = Clone(gameTab._dropDownTemplate, holder, "DropdownRow");
+            templates.Slider = Clone(gameTab._floatSliderTemplate, holder, "SliderRow");
+            templates.Toggle = Clone(gameTab._toggleTemplate, holder, "ToggleRow");
 
-            templates.Section = Clone(gameTab, Rows + "Common", holder, "Section");
-            for (int i = templates.Section.transform.childCount - 1; i >= 0; i--)
-            {
-                Transform child = templates.Section.transform.GetChild(i);
-                if (child.name != "Separator")
-                {
-                    Object.DestroyImmediate(child.gameObject);
-                }
-            }
+            templates.Text = Clone(gameTab._dropDownTemplate, holder, "TextRow");
+            MakeTextRow(templates.Text, gameTab._floatSliderTemplate);
 
-            templates.Toggle = Clone(gameTab, Rows + "TogglesOneColumn/Clear RAM", holder, "ToggleRow");
+            templates.Header = Clone(gameTab._dropDownTemplate, holder, "CategoryHeader");
+            MakeHeader(templates.Header, tabLabel);
 
-            templates.Header = Clone(gameTab, Rows + "Common/InterfaceLanguage", holder, "CategoryHeader");
-            Transform headerDropdown = templates.Header.transform.Find("InterfaceLanguageDropdown");
-            if (headerDropdown != null)
-            {
-                Object.DestroyImmediate(headerDropdown.gameObject);
-            }
-            StyleHeader(templates.Header, templates.Section, templates.Toggle, tabLabel);
+            templates.Separator = MakeSeparator(holder);
 
-            templates.Dropdown = Clone(gameTab, Rows + "Common/InterfaceLanguage", holder, "DropdownRow");
-            StripHoverTriggers(templates.Dropdown);
-
-            templates.Slider = Clone(gameTab, Rows + "Scrolls/FOV", holder, "SliderRow");
-            FitSliderRow(templates.Slider, templates.Dropdown);
-
-            templates.Text = Clone(gameTab, Rows + "Scrolls/FOV", holder, "TextRow");
-            FitSliderRow(templates.Text, templates.Dropdown);
-            MakeTextRow(templates.Text, templates.Dropdown);
-
-            MakeKeybindRow(templates, gameTab, controlsTab, holder);
-
+            MakeKeybindRow(templates, gameTab._dropDownTemplate, controlsTab, holder);
             return templates;
         }
 
-        private static void StyleHeader(GameObject header, GameObject section, GameObject toggleRow, TMP_Text tabLabel)
+        private static void MakeTextRow(GameObject row, SettingFloatSlider sliderPrefab)
         {
-            TextMeshProUGUI text = header.transform.Find("Text").GetComponent<TextMeshProUGUI>();
-            TMP_Text toggleLabel = toggleRow.transform.Find("Label").GetComponent<TMP_Text>();
+            Transform source = sliderPrefab.transform.Find("NumberSlider/Value Input");
+            if (source == null)
+            {
+                throw new Exception("float slider prefab has no NumberSlider/Value Input");
+            }
 
-            text.font = tabLabel.font;
-            text.fontSharedMaterial = tabLabel.fontSharedMaterial;
-            text.fontStyle = FontStyles.Normal;
-            text.fontSize = HeaderFontSize;
-            text.color = toggleLabel.color;
-            text.alignment = TextAlignmentOptions.Top;
-            text.enableWordWrapping = false;
+            RectTransform dropdown = row.transform.Find("Dropdown").Rect();
+            GameObject input = Object.Instantiate(source.gameObject, row.transform, false);
+            input.name = "Value Input";
+            input.transform.SetSiblingIndex(dropdown.GetSiblingIndex());
+            CopyRect(dropdown, input.Rect());
+            Object.DestroyImmediate(dropdown.gameObject);
 
-            RectTransform sectionRect = (RectTransform)section.transform;
-            float sectionWidth = sectionRect.sizeDelta.x;
-            float padding = section.GetComponent<UnityEngine.UI.VerticalLayoutGroup>().padding.left;
+            Transform textArea = input.transform.Find("Text Area");
+            if (textArea != null)
+            {
+                textArea.Rect().sizeDelta = new Vector2(-2f * TextInset, 0f);
+            }
 
-            RectTransform rect = text.rectTransform;
-            rect.anchorMin = new Vector2(0f, 0f);
-            rect.anchorMax = new Vector2(0f, 0f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(sectionWidth / 2f - padding, 0f);
-            rect.sizeDelta = new Vector2(sectionWidth, rect.sizeDelta.y);
+            TMP_InputField field = input.GetComponent<TMP_InputField>();
+            if (field.textComponent != null)
+            {
+                field.textComponent.enableAutoSizing = false;
+                field.textComponent.fontSize = field.textComponent.fontSizeMax;
+                field.textComponent.alignment = TextAlignmentOptions.MidlineLeft;
+            }
         }
 
-        private static void MakeKeybindRow(RowTemplates templates, Transform gameTab, ControlSettingsTab controlsTab, Transform holder)
+        private static void MakeHeader(GameObject header, TMP_Text tabLabel)
+        {
+            Object.DestroyImmediate(header.transform.Find("Dropdown").gameObject);
+
+            TextMeshProUGUI text = header.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+            text.font = tabLabel.font;
+            text.fontSharedMaterial = tabLabel.fontSharedMaterial;
+            text.fontStyle = FontStyles.Bold;
+            text.fontSize = HeaderFontSize;
+            text.color = HeaderColor;
+            text.alignment = TextAlignmentOptions.Bottom;
+            text.enableWordWrapping = false;
+
+            RectTransform rect = text.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = Vector2.zero;
+
+            LayoutElement layout = header.GetComponent<LayoutElement>();
+            layout.minHeight = HeaderHeight;
+            layout.preferredHeight = HeaderHeight;
+        }
+
+        private static GameObject MakeSeparator(Transform holder)
+        {
+            GameObject separator = Il2CppUtil.NewUiObject("Separator");
+            separator.transform.SetParent(holder, false);
+            Image image = separator.AddComponent<Image>();
+            image.color = SeparatorColor;
+            image.raycastTarget = false;
+            LayoutElement layout = separator.AddComponent<LayoutElement>();
+            layout.minHeight = SeparatorHeight;
+            layout.preferredHeight = SeparatorHeight;
+            layout.preferredWidth = RowWidth;
+            return separator;
+        }
+
+        private static void MakeKeybindRow(RowTemplates templates, SettingDropDown dropdownPrefab, ControlSettingsTab controlsTab, Transform holder)
         {
             CommandKeyPair pair = controlsTab._commandKeyPairTemplate;
             if (pair == null || pair._keyButton == null)
@@ -99,97 +130,53 @@ namespace IntegratedConfigurationManager
                 throw new Exception("Controls tab has no command key pair template");
             }
 
-            templates.Keybind = Clone(gameTab, Rows + "Common/InterfaceLanguage", holder, "KeybindRow");
-            RectTransform dropdown = (RectTransform)templates.Keybind.GetComponentInChildren<DropDownBox>(true).transform;
+            templates.Keybind = Clone(dropdownPrefab, holder, "KeybindRow");
+            RectTransform dropdown = templates.Keybind.transform.Find("Dropdown").Rect();
 
             GameObject cell = Object.Instantiate(pair._keyButton.gameObject, templates.Keybind.transform, false);
             cell.name = "Key";
-            RectTransform cellRect = (RectTransform)cell.transform;
-            cellRect.anchorMin = dropdown.anchorMin;
-            cellRect.anchorMax = dropdown.anchorMax;
-            cellRect.pivot = dropdown.pivot;
-            cellRect.anchoredPosition = dropdown.anchoredPosition;
-            cellRect.sizeDelta = dropdown.sizeDelta;
-
+            cell.transform.SetSiblingIndex(dropdown.GetSiblingIndex());
+            CopyRect(dropdown, cell.Rect());
             Object.DestroyImmediate(dropdown.gameObject);
 
             templates.KeySetColor = pair._defaultBackgroundColor;
             templates.KeyEmptyColor = pair._resetBackgroundColor;
         }
 
-        private static void FitSliderRow(GameObject row, GameObject dropdownRow)
+        private static void CopyRect(RectTransform from, RectTransform to)
         {
-            float shift = SliderSectionPadding - SectionPadding;
-            RectTransform rowRect = (RectTransform)row.transform;
-            rowRect.sizeDelta = new Vector2(((RectTransform)dropdownRow.transform).sizeDelta.x, rowRect.sizeDelta.y);
-            foreach (Transform child in row.transform)
-            {
-                RectTransform childRect = (RectTransform)child;
-                childRect.anchoredPosition = new Vector2(childRect.anchoredPosition.x + shift, childRect.anchoredPosition.y);
-            }
+            to.anchorMin = from.anchorMin;
+            to.anchorMax = from.anchorMax;
+            to.pivot = from.pivot;
+            to.anchoredPosition = from.anchoredPosition;
+            to.sizeDelta = from.sizeDelta;
         }
 
-        private static void MakeTextRow(GameObject row, GameObject dropdownRow)
+        private static void StripHoverTriggers(GameObject row)
         {
-            Transform host = row.transform.Find("FOV");
-            Object.DestroyImmediate(host.GetComponent<NumberSlider>());
-            Object.DestroyImmediate(host.GetComponent<UnityEngine.UI.Slider>());
-            for (int i = host.childCount - 1; i >= 0; i--)
-            {
-                Transform child = host.GetChild(i);
-                if (child.name != "Value Input")
-                {
-                    Object.DestroyImmediate(child.gameObject);
-                }
-            }
-
-            RectTransform rowRect = (RectTransform)dropdownRow.transform;
-            RectTransform dropdown = (RectTransform)dropdownRow.GetComponentInChildren<DropDownBox>(true).transform;
-            float dropdownLeft = rowRect.sizeDelta.x * dropdown.anchorMin.x + dropdown.anchoredPosition.x - dropdown.pivot.x * dropdown.sizeDelta.x;
-
-            RectTransform hostRect = (RectTransform)host;
-            RectTransform input = (RectTransform)host.Find("Value Input");
-            float inputHeight = input.sizeDelta.y;
-            input.anchorMin = new Vector2(0f, 0.5f);
-            input.anchorMax = new Vector2(0f, 0.5f);
-            input.pivot = new Vector2(0f, 0.5f);
-            input.anchoredPosition = new Vector2(dropdownLeft - hostRect.anchoredPosition.x, 0f);
-            input.sizeDelta = new Vector2(dropdown.sizeDelta.x, inputHeight);
-
-            TMP_InputField field = input.GetComponent<TMP_InputField>();
-            if (field.textComponent != null)
-            {
-                field.textComponent.enableAutoSizing = false;
-                field.textComponent.fontSize = field.textComponent.fontSizeMax;
-            }
-        }
-
-        public static void StripHoverTriggers(GameObject row)
-        {
-            HoverTrigger[] triggers = row.GetComponentsInChildren<HoverTrigger>(true);
-            foreach (HoverTrigger trigger in triggers)
+            foreach (HoverTrigger trigger in row.GetComponentsInChildren<HoverTrigger>(true))
             {
                 Object.DestroyImmediate(trigger);
             }
         }
 
-        private static GameObject Clone(Transform gameTab, string path, Transform holder, string name)
+        private static GameObject Clone(Component prefab, Transform holder, string name)
         {
-            Transform source = gameTab.Find(path);
-            if (source == null)
-            {
-                throw new Exception("didn't find " + path + " on the Game tab");
-            }
-
-            GameObject copy = Object.Instantiate(source.gameObject, holder, false);
+            GameObject copy = Object.Instantiate(prefab.gameObject, holder, false);
             copy.name = name;
             copy.SetActive(true);
 
-            LocalizedText[] localized = copy.GetComponentsInChildren<LocalizedText>(true);
-            foreach (LocalizedText text in localized)
+            foreach (LocalizedText text in copy.GetComponentsInChildren<LocalizedText>(true))
             {
                 Object.DestroyImmediate(text);
             }
+
+            Transform blocker = copy.transform.Find("Blocker");
+            if (blocker != null)
+            {
+                Object.DestroyImmediate(blocker.gameObject);
+            }
+            StripHoverTriggers(copy);
             return copy;
         }
     }

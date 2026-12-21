@@ -12,7 +12,7 @@ namespace IntegratedConfigurationManager.Rows
     {
         private readonly DropDownBox _dropdown;
         private readonly List<object> _values = new List<object>();
-        private Action _unsubscribe;
+        private Il2CppSystem.Action _unsubscribe;
 
         public DropdownRow(GameObject root, SettingEntryBase setting, ConfigEntryBase entry)
             : base(root, setting, entry)
@@ -41,8 +41,8 @@ namespace IntegratedConfigurationManager.Rows
                 labels.Add(ConfigSource.ValueLabel(value));
             }
 
-            _dropdown.Show(labels);
-            _unsubscribe = _dropdown.OnValueChanged.Subscribe(OnPicked);
+            _dropdown.Show(Il2CppUtil.ToIl2CppList(labels));
+            _unsubscribe = _dropdown.OnValueChanged.Subscribe((Action<int>)OnPicked);
             Refresh();
             ApplyCommon();
 
@@ -67,7 +67,7 @@ namespace IntegratedConfigurationManager.Rows
 
             if (index >= 0)
             {
-                _dropdown.UpdateValue(index, false);
+                _dropdown.SetValueSilently(index);
             }
             else
             {
@@ -88,7 +88,7 @@ namespace IntegratedConfigurationManager.Rows
         {
             if (_unsubscribe != null)
             {
-                _unsubscribe();
+                _unsubscribe.Invoke();
                 _unsubscribe = null;
             }
             _dropdown.Close();

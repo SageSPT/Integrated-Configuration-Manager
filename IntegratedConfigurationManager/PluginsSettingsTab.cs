@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using BepInEx.Configuration;
 using ConfigurationManager;
 using EFT.InputSystem;
@@ -8,6 +7,8 @@ using EFT.Settings;
 using EFT.UI;
 using EFT.UI.Settings;
 using IntegratedConfigurationManager.Rows;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppInterop.Runtime.Attributes;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,10 +18,16 @@ namespace IntegratedConfigurationManager
 {
     public class PluginsSettingsTab : SettingsTab
     {
+        public PluginsSettingsTab(IntPtr pointer) : base(pointer)
+        {
+        }
+
         private static string _lastPluginGuid;
 
         private DropDownBox _picker;
-        private Action _unsubscribePicker;
+        private Il2CppSystem.Action _unsubscribePicker;
+        private UnityEngine.Events.UnityAction<string> _onSearchTyped;
+        private UnityEngine.Events.UnityAction<string> _onSearchEndEdit;
         private RectTransform _content;
         private ScrollRect _scroll;
         private RowTemplates _templates;
@@ -51,6 +58,7 @@ namespace IntegratedConfigurationManager
             get { return ConfigSource.SplitSearch(_search).Length > 0; }
         }
 
+        [HideFromIl2Cpp]
         internal void Init(DropDownBox picker, RectTransform content, ScrollRect scroll, RowTemplates templates, TabToolbar toolbar)
         {
             _picker = picker;
@@ -58,18 +66,20 @@ namespace IntegratedConfigurationManager
             _scroll = scroll;
             _templates = templates;
             _toolbar = toolbar;
-            _unsubscribePicker = _picker.OnValueChanged.Subscribe(OnPluginPicked);
+            _unsubscribePicker = _picker.OnValueChanged.Subscribe((Action<int>)OnPluginPicked);
 
             if (_toolbar != null)
             {
+                _onSearchTyped = (Action<string>)OnSearchTyped;
+                _onSearchEndEdit = (Action<string>)OnSearchEndEdit;
                 _toolbar.Search.SetTextWithoutNotify(_search);
-                _toolbar.Search.onValueChanged.AddListener(OnSearchTyped);
-                _toolbar.Search.onEndEdit.AddListener(OnSearchEndEdit);
-                _toolbar.Advanced.Bind(OnAdvancedToggled);
-                _toolbar.PluginOnly.Bind(OnPluginOnlyToggled);
-                _toolbar.Clear.OnClick.AddListener(ClearSearch);
-                _toolbar.ExpandAll.OnClick.AddListener(ToggleExpandAll);
-                _toolbar.OpenLog.OnClick.AddListener(OpenLog);
+                _toolbar.Search.onValueChanged.AddListener(_onSearchTyped);
+                _toolbar.Search.onEndEdit.AddListener(_onSearchEndEdit);
+                _toolbar.Advanced.Bind((Action<bool>)OnAdvancedToggled);
+                _toolbar.PluginOnly.Bind((Action<bool>)OnPluginOnlyToggled);
+                _toolbar.Clear.OnClick.AddListener((Action)ClearSearch);
+                _toolbar.ExpandAll.OnClick.AddListener((Action)ToggleExpandAll);
+                _toolbar.OpenLog.OnClick.AddListener((Action)OpenLog);
             }
 
             _cm = ConfigSource.GetCm();
@@ -79,7 +89,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
-        public override void OnTabSelected()
+        public override void OnSelect()
         {
             RefreshPicker();
         }
@@ -93,12 +103,14 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void OnSearchTyped(string text)
         {
             _search = text ?? string.Empty;
             _searchDueAt = Time.unscaledTime + SearchDelay;
         }
 
+        [HideFromIl2Cpp]
         private void OnSearchEndEdit(string text)
         {
             _searchEndedFrame = Time.frameCount;
@@ -110,6 +122,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void ClearSearch()
         {
             _searchDueAt = -1f;
@@ -125,12 +138,14 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void ToggleExpandAll()
         {
             _expandAll = !_expandAll;
             ShowCurrentView();
         }
 
+        [HideFromIl2Cpp]
         private void OnAdvancedToggled(bool value)
         {
             if (value == ConfigSource.ShowAdvanced())
@@ -141,6 +156,7 @@ namespace IntegratedConfigurationManager
             RefreshPicker();
         }
 
+        [HideFromIl2Cpp]
         private void OnPluginOnlyToggled(bool value)
         {
             if (value == _searchPluginOnly)
@@ -158,6 +174,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void OpenLog()
         {
             try
@@ -170,6 +187,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void UpdateToolbar()
         {
             if (_toolbar == null)
@@ -177,15 +195,16 @@ namespace IntegratedConfigurationManager
                 return;
             }
             bool searching = Searching;
-            _toolbar.Advanced.UpdateValue(ConfigSource.ShowAdvanced(), false);
+            _toolbar.Advanced.SetValueSilently(ConfigSource.ShowAdvanced());
             TabToolbar.SetEnabled(_toolbar.AdvancedGroup, !searching);
-            _toolbar.PluginOnly.UpdateValue(_searchPluginOnly, false);
+            _toolbar.PluginOnly.SetValueSilently(_searchPluginOnly);
             TabToolbar.SetEnabled(_toolbar.PickerGroup, (!searching || _searchPluginOnly) && _plugins.Count > 0);
             _toolbar.ExpandAll.Interactable = !searching;
             _toolbar.Clear.Interactable = _search.Length > 0;
             TabToolbar.SetButtonText(_toolbar.ExpandAll, _expandAll ? TabToolbar.CollapseText : TabToolbar.ExpandText);
         }
 
+        [HideFromIl2Cpp]
         private void RefreshPicker()
         {
             try
@@ -209,19 +228,20 @@ namespace IntegratedConfigurationManager
                 }
             }
 
-            _picker.Show(names);
+            _picker.Show(Il2CppUtil.ToIl2CppList(names));
             if (_plugins.Count == 0)
             {
                 _picker.SetLabelText(string.Empty);
             }
             else
             {
-                _picker.UpdateValue(selected, false);
+                _picker.SetValueSilently(selected);
                 _lastPluginGuid = _plugins[selected].Info.GUID;
             }
             ShowCurrentView();
         }
 
+        [HideFromIl2Cpp]
         private void OnPluginPicked(int index)
         {
             if (index < 0 || index >= _plugins.Count)
@@ -246,7 +266,7 @@ namespace IntegratedConfigurationManager
             ShowPlugins(new List<PluginEntry> { plugin }, false);
         }
 
-        // picks between the single plugin view, every plugin at once, and search results
+        [HideFromIl2Cpp]
         private void ShowCurrentView()
         {
             if (Searching)
@@ -263,7 +283,6 @@ namespace IntegratedConfigurationManager
                 }
                 if (_searchPluginOnly)
                 {
-                    // the picker already names the plugin, so no plugin header
                     found = found.FindAll(delegate (PluginEntry p) { return p.Info.GUID == _lastPluginGuid; });
                     ShowPlugins(found, false);
                 }
@@ -300,6 +319,7 @@ namespace IntegratedConfigurationManager
             UpdateToolbar();
         }
 
+        [HideFromIl2Cpp]
         private void ScrollTo(string guid)
         {
             RectTransform target;
@@ -307,18 +327,18 @@ namespace IntegratedConfigurationManager
             {
                 return;
             }
-            RectTransform viewport = _scroll.viewport != null ? _scroll.viewport : (RectTransform)_scroll.transform;
+            RectTransform viewport = _scroll.viewport != null ? _scroll.viewport : _scroll.Rect();
             float scrollable = _content.rect.height - viewport.rect.height;
             if (scrollable <= 0f)
             {
                 return;
             }
-            Vector3[] corners = new Vector3[4];
-            target.GetWorldCorners(corners);
+            Il2CppStructArray<Vector3> corners = Il2CppUtil.WorldCorners(target);
             float fromTop = _content.rect.yMax - _content.InverseTransformPoint(corners[1]).y;
             _scroll.verticalNormalizedPosition = 1f - Mathf.Clamp01(fromTop / scrollable);
         }
 
+        [HideFromIl2Cpp]
         private void ShowPlugins(List<PluginEntry> plugins, bool pluginHeaders)
         {
             if (plugins.Count == 1 && !Searching)
@@ -330,46 +350,44 @@ namespace IntegratedConfigurationManager
             SearchHighlight.SetTerms(Searching ? ConfigSource.SplitSearch(_search) : null);
 
             int skipped = 0;
-            Transform lastSection = null;
+            bool firstCategory = true;
             foreach (PluginEntry plugin in plugins)
             {
                 bool showHeaders = plugin.Categories.Count > 1 || !ConfigSource.HideSingleSections();
-                bool firstSection = true;
+                int pluginStart = _content.childCount;
+                bool opened = false;
+
+                if (pluginHeaders && plugin.Categories.Count > 0)
+                {
+                    if (!firstCategory)
+                    {
+                        Object.Instantiate(_templates.Separator, _content, false);
+                    }
+                    AddHeader(plugin.DisplayName, PluginHeaderFontBoost);
+                    opened = true;
+                }
 
                 foreach (CategoryEntry category in plugin.Categories)
                 {
-                    Transform section = Object.Instantiate(_templates.Section, _content, false).transform;
-                    lastSection = section;
-
-                    if (firstSection)
+                    if (!firstCategory && !opened)
                     {
-                        firstSection = false;
-                        _pluginAnchors[plugin.Info.GUID] = (RectTransform)section;
-                        if (pluginHeaders)
-                        {
-                            GameObject pluginHeader = Object.Instantiate(_templates.Header, section, false);
-                            TextMeshProUGUI pluginText = pluginHeader.transform.Find("Text").GetComponent<TextMeshProUGUI>();
-                            pluginText.richText = true;
-                            pluginText.text = SearchHighlight.Apply(plugin.DisplayName);
-                            pluginText.fontSize += PluginHeaderFontBoost;
-                        }
+                        Object.Instantiate(_templates.Separator, _content, false);
                     }
+                    firstCategory = false;
+                    opened = false;
 
                     if (showHeaders && !string.IsNullOrEmpty(category.Name))
                     {
-                        GameObject header = Object.Instantiate(_templates.Header, section, false);
-                        TextMeshProUGUI headerText = header.transform.Find("Text").GetComponent<TextMeshProUGUI>();
-                        headerText.richText = true;
-                        headerText.text = SearchHighlight.Apply(category.Name);
+                        AddHeader(category.Name, 0f);
                     }
 
                     foreach (SettingEntryBase setting in category.Settings)
                     {
                         SettingRow row;
-                        int childrenBefore = section.childCount;
+                        int childrenBefore = _content.childCount;
                         try
                         {
-                            row = CreateRow(setting, section);
+                            row = CreateRow(setting, _content);
                         }
                         catch (Exception ex)
                         {
@@ -381,9 +399,9 @@ namespace IntegratedConfigurationManager
                             Plugin.Log.LogError("couldn't draw " + plugin.Info.GUID + " [" + setting.Category + "] " + setting.DispName + ": " + details);
                             row = null;
 
-                            for (int i = section.childCount - 1; i >= childrenBefore; i--)
+                            for (int i = _content.childCount - 1; i >= childrenBefore; i--)
                             {
-                                GameObject broken = section.GetChild(i).gameObject;
+                                GameObject broken = _content.GetChild(i).gameObject;
                                 broken.SetActive(false);
                                 Object.Destroy(broken);
                             }
@@ -400,12 +418,12 @@ namespace IntegratedConfigurationManager
                             WatchFile(row.Entry.ConfigFile);
                         }
                     }
-
                 }
-            }
-            if (lastSection != null)
-            {
-                lastSection.Find("Separator").gameObject.SetActive(false);
+
+                if (_content.childCount > pluginStart)
+                {
+                    _pluginAnchors[plugin.Info.GUID] = _content.GetChild(pluginStart).Rect();
+                }
             }
 
             if (skipped > 0)
@@ -418,6 +436,17 @@ namespace IntegratedConfigurationManager
             _scroll.verticalNormalizedPosition = 1f;
         }
 
+        [HideFromIl2Cpp]
+        private void AddHeader(string text, float fontBoost)
+        {
+            GameObject header = Object.Instantiate(_templates.Header, _content, false);
+            TextMeshProUGUI label = header.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+            label.richText = true;
+            label.text = SearchHighlight.Apply(text);
+            label.fontSize += fontBoost;
+        }
+
+        [HideFromIl2Cpp]
         private SettingRow CreateRow(SettingEntryBase setting, Transform section)
         {
             ConfigEntryBase entry = ConfigSource.GetEntry(setting);
@@ -444,7 +473,7 @@ namespace IntegratedConfigurationManager
             {
                 return new ToggleRow(Object.Instantiate(_templates.Toggle, section, false), setting, entry);
             }
-            if (type == typeof(KeyboardShortcut) || type == typeof(KeyCode))
+            if (ConfigSource.IsShortcutType(type) || type == typeof(KeyCode))
             {
                 return new KeybindRow(Object.Instantiate(_templates.Keybind, section, false), setting, entry, this, _templates.KeySetColor, _templates.KeyEmptyColor);
             }
@@ -470,11 +499,13 @@ namespace IntegratedConfigurationManager
             return ReadOnly(setting, entry, section);
         }
 
+        [HideFromIl2Cpp]
         private SettingRow ReadOnly(SettingEntryBase setting, ConfigEntryBase entry, Transform section)
         {
             return new ReadOnlyRow(Object.Instantiate(_templates.Text, section, false), setting, entry);
         }
 
+        [HideFromIl2Cpp]
         private void WatchFile(ConfigFile file)
         {
             if (file == null || _watchedFiles.Contains(file))
@@ -486,6 +517,7 @@ namespace IntegratedConfigurationManager
             _watchedFiles.Add(file);
         }
 
+        [HideFromIl2Cpp]
         private void OnSettingChanged(object sender, SettingChangedEventArgs e)
         {
             SettingRow row;
@@ -501,6 +533,7 @@ namespace IntegratedConfigurationManager
             row.Refresh();
         }
 
+        [HideFromIl2Cpp]
         private void OnConfigReloaded(object sender, EventArgs e)
         {
             foreach (SettingRow row in _rows)
@@ -513,6 +546,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void OnCmWindowChanged(object sender, ValueChangedEventArgs<bool> e)
         {
             if (!e.NewValue && isActiveAndEnabled)
@@ -521,6 +555,7 @@ namespace IntegratedConfigurationManager
             }
         }
 
+        [HideFromIl2Cpp]
         private void ClearRows()
         {
             foreach (ConfigFile file in _watchedFiles)
@@ -597,7 +632,7 @@ namespace IntegratedConfigurationManager
             return base.TranslateCommand(command);
         }
 
-        public override Task TakeSettingsFrom(SettingsManager settingsManager)
+        public override Il2CppSystem.Threading.Tasks.Task TakeSettingsFrom(SettingsManager settingsManager)
         {
             foreach (PluginEntry plugin in _displayed)
             {
@@ -621,7 +656,7 @@ namespace IntegratedConfigurationManager
                     }
                 }
             }
-            return Task.CompletedTask;
+            return Il2CppSystem.Threading.Tasks.Task.CompletedTask;
         }
 
         public override void Close()
@@ -651,17 +686,17 @@ namespace IntegratedConfigurationManager
             ClearRows();
             if (_unsubscribePicker != null)
             {
-                _unsubscribePicker();
+                _unsubscribePicker.Invoke();
                 _unsubscribePicker = null;
             }
             if (_cm != null)
             {
                 _cm.DisplayingWindowChanged -= OnCmWindowChanged;
             }
-            if (_toolbar != null && _toolbar.Search != null)
+            if (_toolbar != null && _toolbar.Search != null && _onSearchTyped != null)
             {
-                _toolbar.Search.onValueChanged.RemoveListener(OnSearchTyped);
-                _toolbar.Search.onEndEdit.RemoveListener(OnSearchEndEdit);
+                _toolbar.Search.onValueChanged.RemoveListener(_onSearchTyped);
+                _toolbar.Search.onEndEdit.RemoveListener(_onSearchEndEdit);
             }
         }
     }
